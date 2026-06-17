@@ -42,7 +42,7 @@ if (Get-Command pipx -ErrorAction SilentlyContinue) {
   python -m pip install -e $BrowserHarnessDir
 }
 
-Write-Output 'Installed LinkedIn operator skills and local browser workflow.'
+Write-Output 'Installed operator skills and local browser workflow.'
 Write-Output "Tools: $ToolDir"
 Write-Output "Skills: $CodexSkillsPath"
 Write-Output 'Next: run .\tool\browser-stack.ps1 doctor'

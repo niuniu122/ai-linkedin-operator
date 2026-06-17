@@ -2,7 +2,7 @@
 
 ![AI LinkedIn Operator browser stack](assets/linkedin-operator-browser-stack.png)
 
-AI LinkedIn Operator packages a local, compliance-conscious browser operating stack for agents that need to help with LinkedIn publishing and relationship-building workflows.
+AI LinkedIn Operator packages a local, compliance-conscious operating stack for agents that need to help with LinkedIn publishing, relationship-building workflows, and selected desktop CRM operations.
 
 It is built around Codex skills, OpenCLI, Browser Harness, and the user's own logged-in browser session. The repository does not contain LinkedIn credentials, cookies, browser profiles, private messages, private logs, or account memory.
 
@@ -25,6 +25,7 @@ After installation in a local agent environment, an agent can follow specialized
 - checking whether OpenCLI and Browser Harness share the same logged-in browser state
 - keeping OpenCLI and Browser Harness aligned on the same browser profile and active tab
 - verifying readiness before any browser write action
+- launching OKKI on Windows and reading OKKI unread mail through the local logged-in session
 
 This is not a cloud SaaS, not a LinkedIn API client, and not a permission grant to automate a third-party platform. It is a local operating bundle that gives an agent repeatable instructions, wrappers, and checks for working through the user's browser when the user has authorization to do so.
 
@@ -86,6 +87,7 @@ skills/
   linkedin-post-text/     LinkedIn text post workflow
   linkedin-comment/       Targeted comment workflow
   linkedin-low-risk-connect/ Prospect verification and connection request workflow
+  okki-operator/          OKKI desktop launch and read-only mail workflow
 
 tools/
   wrappers/               PowerShell wrappers for OpenCLI and Browser Harness
@@ -167,6 +169,12 @@ Send low-risk connection requests:
 Use linkedin-low-risk-connect. Review this vetted prospect list, verify each LinkedIn profile, send only low-risk personalized connection requests, and log skipped targets.
 ```
 
+Read OKKI unread mail:
+
+```text
+Use okki-operator. Open OKKI and summarize the first five unread emails without clicking links or changing mail state.
+```
+
 ## Operating Rules
 
 - Use the local OpenCLI/Browser Harness workflow for browser actions.
@@ -178,6 +186,7 @@ Use linkedin-low-risk-connect. Review this vetted prospect list, verify each Lin
 - For connection requests, judge account readiness before target fit. A matched target is not enough to send.
 - For comments, identify a concrete resonance point first, then add a grounded production, sourcing, or operator viewpoint.
 - For niche industry content, keep posts narrow and useful to the target buyer. Use no more than two relevant hashtags.
+- For OKKI, keep cookie values local, prefer read-only helper commands for mail, and confirm before replies, link clicks, downloads, deletes, tag changes, or customer-record updates.
 
 ## Compliance And Safety
 
