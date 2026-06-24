@@ -1,4 +1,4 @@
 interface:
   display_name: "OKKI Operator"
-  short_description: "Launch OKKI and read OKKI CRM mail safely."
-  default_prompt: "Use $okki-operator to open OKKI, check the local session, and read the first five unread emails without clicking links or changing mail state."
+  short_description: "Find, launch, and operate OKKI CRM safely."
+  default_prompt: "Use $okki-operator to find and open OKKI on this computer, then verify the local session without assuming a fixed install path."

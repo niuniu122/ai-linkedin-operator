@@ -30,6 +30,17 @@ APP_ID = "git.xiaoman.co.Irelia"
 DEFAULT_EXE = r"D:\OKKI\OKKI.exe"
 DEFAULT_APP_DATA = r"D:\OKKI\appData"
 API_BASE = "https://crm.xiaoman.cn/api/"
+MAX_DISCOVERY_CANDIDATES = 50
+MAX_SEARCH_DEPTH = 5
+EXCLUDED_DISCOVERY_DIRS = {
+    "$recycle.bin",
+    ".git",
+    "cache",
+    "caches",
+    "node_modules",
+    "temp",
+    "tmp",
+}
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) OKKI/1.0 Chrome Safari/537.36"
@@ -58,8 +69,155 @@ def desktop_shortcut() -> str:
     return os.path.join(os.path.expanduser("~"), "Desktop", "OKKI.lnk")
 
 
+def public_desktop_shortcut() -> str:
+    public_dir = os.environ.get("PUBLIC", r"C:\Users\Public")
+    return os.path.join(public_dir, "Desktop", "OKKI.lnk")
+
+
 def cookie_db_path(app_data: str) -> str:
     return os.path.join(app_data, "Network", "Cookies")
+
+
+def normalize_path(path: str) -> str:
+    return os.path.abspath(os.path.expandvars(os.path.expanduser(path)))
+
+
+def add_candidate(candidates: list[dict[str, str]], *, kind: str, path: str, source: str) -> None:
+    normalized = normalize_path(path)
+    if not os.path.isfile(normalized):
+        return
+    key = (kind, os.path.normcase(normalized))
+    existing = {(item["kind"], os.path.normcase(item["path"])) for item in candidates}
+    if key not in existing:
+        candidates.append({"kind": kind, "path": normalized, "source": source})
+
+
+def search_roots() -> dict[str, list[str]]:
+    user_start_menu = os.path.join(
+        os.environ.get("APPDATA", ""),
+        "Microsoft",
+        "Windows",
+        "Start Menu",
+        "Programs",
+    )
+    system_start_menu = os.path.join(
+        os.environ.get("ProgramData", r"C:\ProgramData"),
+        "Microsoft",
+        "Windows",
+        "Start Menu",
+        "Programs",
+    )
+    shortcut_roots = [
+        os.path.join(os.path.expanduser("~"), "Desktop"),
+        os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Desktop"),
+        user_start_menu,
+        system_start_menu,
+    ]
+    exe_roots = [
+        os.path.dirname(DEFAULT_EXE),
+        r"C:\OKKI",
+        r"D:\OKKI",
+        r"E:\OKKI",
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs"),
+        os.environ.get("LOCALAPPDATA", ""),
+        os.environ.get("ProgramFiles", r"C:\Program Files"),
+        os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+    ]
+    return {
+        "shortcut_roots": sorted({normalize_path(root) for root in shortcut_roots if root}),
+        "exe_roots": sorted({normalize_path(root) for root in exe_roots if root}),
+    }
+
+
+def walk_limited(root: str, *, max_depth: int = MAX_SEARCH_DEPTH) -> list[str]:
+    normalized_root = normalize_path(root)
+    if not os.path.isdir(normalized_root):
+        return []
+    found: list[str] = []
+    base_depth = normalized_root.rstrip("\\/").count(os.sep)
+    for current_dir, dir_names, file_names in os.walk(normalized_root):
+        depth = current_dir.rstrip("\\/").count(os.sep) - base_depth
+        if depth >= max_depth:
+            dir_names[:] = []
+        else:
+            dir_names[:] = [
+                name
+                for name in dir_names
+                if name.lower() not in EXCLUDED_DISCOVERY_DIRS and not name.startswith(".")
+            ]
+        for file_name in file_names:
+            found.append(os.path.join(current_dir, file_name))
+            if len(found) >= 5000:
+                return found
+    return found
+
+
+def candidate_rank(candidate: dict[str, str]) -> tuple[int, str]:
+    path = candidate["path"]
+    basename = os.path.basename(path).lower()
+    source = candidate.get("source", "")
+    kind = candidate["kind"]
+    if kind == "shortcut" and basename == "okki.lnk" and source == "current-user-desktop":
+        return (0, path)
+    if kind == "shortcut" and basename == "okki.lnk":
+        return (1, path)
+    if kind == "executable" and basename == "okki.exe" and os.path.normcase(path) == os.path.normcase(DEFAULT_EXE):
+        return (2, path)
+    if kind == "executable" and basename == "okki.exe":
+        return (3, path)
+    if kind == "shortcut":
+        return (4, path)
+    return (5, path)
+
+
+def is_launchable_okki_exe(file_name: str) -> bool:
+    name = file_name.lower()
+    if not name.endswith(".exe"):
+        return False
+    if any(blocked in name for blocked in ("uninstall", "update", "installer", "setup")):
+        return False
+    return name == "okki.exe" or "okki" in name
+
+
+def discover_okki() -> tuple[list[dict[str, str]], dict[str, list[str]]]:
+    roots = search_roots()
+    candidates: list[dict[str, str]] = []
+
+    add_candidate(candidates, kind="shortcut", path=desktop_shortcut(), source="current-user-desktop")
+    add_candidate(candidates, kind="shortcut", path=public_desktop_shortcut(), source="public-desktop")
+    for path in (
+        DEFAULT_EXE,
+        r"C:\OKKI\OKKI.exe",
+        r"E:\OKKI\OKKI.exe",
+        r"%LOCALAPPDATA%\Programs\OKKI\OKKI.exe",
+        r"%ProgramFiles%\OKKI\OKKI.exe",
+        r"%ProgramFiles(x86)%\OKKI\OKKI.exe",
+    ):
+        add_candidate(candidates, kind="executable", path=path, source="known-path")
+
+    for name in ("OKKI.exe", "okki.exe"):
+        which = shutil.which(name)
+        if which:
+            add_candidate(candidates, kind="executable", path=which, source="PATH")
+
+    for root in roots["shortcut_roots"]:
+        for path in walk_limited(root, max_depth=8):
+            name = os.path.basename(path).lower()
+            if "okki" in name and name.endswith(".lnk"):
+                add_candidate(candidates, kind="shortcut", path=path, source=f"shortcut-search:{root}")
+
+    for root in roots["exe_roots"]:
+        for path in walk_limited(root):
+            name = os.path.basename(path).lower()
+            if is_launchable_okki_exe(name):
+                add_candidate(candidates, kind="executable", path=path, source=f"exe-search:{root}")
+                if len(candidates) >= MAX_DISCOVERY_CANDIDATES:
+                    break
+        if len(candidates) >= MAX_DISCOVERY_CANDIDATES:
+            break
+
+    candidates.sort(key=candidate_rank)
+    return candidates[:MAX_DISCOVERY_CANDIDATES], roots
 
 
 def emit(data: Any, indent: int = 2) -> None:
@@ -316,6 +474,7 @@ def summarize_mail_detail(data: Any, *, mail_id: str, max_chars: int) -> dict[st
 
 
 def command_status(args: argparse.Namespace) -> None:
+    candidates, roots = discover_okki()
     db_path = cookie_db_path(args.app_data)
     cookie_names: list[str] = []
     has_xiaoman_cookies = False
@@ -341,8 +500,16 @@ def command_status(args: argparse.Namespace) -> None:
         {
             "ok": True,
             "app_id": APP_ID,
+            "discovery": {
+                "count": len(candidates),
+                "best_candidate": candidates[0] if candidates else None,
+                "candidates": candidates,
+                "searched_roots": roots,
+            },
             "shortcut": desktop_shortcut(),
             "shortcut_exists": os.path.exists(desktop_shortcut()),
+            "public_shortcut": public_desktop_shortcut(),
+            "public_shortcut_exists": os.path.exists(public_desktop_shortcut()),
             "exe": args.exe,
             "exe_exists": os.path.exists(args.exe),
             "app_data": args.app_data,
@@ -356,19 +523,60 @@ def command_status(args: argparse.Namespace) -> None:
     )
 
 
+def command_discover(args: argparse.Namespace) -> None:
+    candidates, roots = discover_okki()
+    emit(
+        {
+            "ok": True,
+            "found": bool(candidates),
+            "count": len(candidates),
+            "best_candidate": candidates[0] if candidates else None,
+            "candidates": candidates,
+            "searched_roots": roots,
+        },
+        indent=args.indent,
+    )
+
+
+def start_candidate(candidate: dict[str, str], *, indent: int) -> str:
+    path = candidate["path"]
+    kind = candidate["kind"]
+    if hasattr(os, "startfile"):
+        os.startfile(path)  # type: ignore[attr-defined]
+        return path
+    if kind == "executable":
+        subprocess.Popen([path], cwd=os.path.dirname(path) or None)
+        return path
+    fail("Cannot launch a Windows shortcut without os.startfile.", shortcut=path, indent=indent)
+    return path
+
+
 def command_launch(args: argparse.Namespace) -> None:
-    shortcut = desktop_shortcut()
-    if os.path.exists(shortcut):
-        os.startfile(shortcut)  # type: ignore[attr-defined]
-        target = shortcut
-    elif os.path.exists(args.exe):
-        subprocess.Popen([args.exe], cwd=os.path.dirname(args.exe) or None)
-        target = args.exe
-    else:
-        fail("Could not find OKKI shortcut or executable.", shortcut=shortcut, exe=args.exe, indent=args.indent)
+    candidates, roots = discover_okki()
+    if args.exe and os.path.exists(args.exe):
+        add_candidate(candidates, kind="executable", path=args.exe, source="--exe")
+        candidates.sort(key=candidate_rank)
+    if not candidates:
+        fail(
+            "Could not find an OKKI shortcut or executable.",
+            searched_roots=roots,
+            known_shortcuts=[desktop_shortcut(), public_desktop_shortcut()],
+            known_exe=args.exe,
+            indent=args.indent,
+        )
+    target_candidate = candidates[0]
+    target = start_candidate(target_candidate, indent=args.indent)
     if args.wait:
         time.sleep(args.wait)
-    emit({"ok": True, "launched": target, "processes": tasklist_okki()}, indent=args.indent)
+    emit(
+        {
+            "ok": True,
+            "launched": target,
+            "candidate": target_candidate,
+            "processes": tasklist_okki(),
+        },
+        indent=args.indent,
+    )
 
 
 def command_unread_list(args: argparse.Namespace) -> None:
@@ -449,6 +657,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--exe", default=os.environ.get("OKKI_EXE", DEFAULT_EXE))
     parser.add_argument("--indent", type=int, default=2)
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    discover = subparsers.add_parser("discover", help="Find local OKKI shortcuts and executables.")
+    discover.set_defaults(func=command_discover)
 
     status = subparsers.add_parser("status", help="Check local OKKI executable, app data, cookies, and process state.")
     status.set_defaults(func=command_status)
